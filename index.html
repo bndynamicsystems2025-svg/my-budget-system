@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BN Dynamic - Enterprise Budget Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: 'Prompt', sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 0; }
+        .font-display { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .loading-overlay { display: flex; position: fixed; inset: 0; background: rgba(255,255,255,0.85); z-index: 9999; align-items: center; justify-content: center; backdrop-filter: blur(8px); transition: opacity 0.3s; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .record-item .delete-btn { opacity: 0; transition: opacity 0.2s; }
+        .record-item:hover .delete-btn { opacity: 1; }
+        
+        #loginOverlay {
+            display: flex;
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at top right, #1e293b, #0f172a);
+            z-index: 100000;
+            align-items: center;
+            justify-content: center;
+        }
+        #loginOverlay.hidden { display: none; }
+        
+        canvas { max-width: 100% !important; }
+    </style>
+</head>
+<body>
+
+    <!-- Loading Overlay -->
+    <div id="loading" class="loading-overlay" style="display:none;">
+        <div class="flex flex-col items-center gap-4">
+            <div class="animate-spin rounded-full h-14 w-14 border-t-4 border-b-4 border-emerald-600"></div>
+            <p class="text-sm font-bold text-slate-600">กำลังประมวลผลข้อมูลทางบัญชี...</p>
+        </div>
+    </div>
+
+    <!-- Authentication Layer -->
+    <div id="loginOverlay">
+        <div class="max-w-md w-full p-8 text-center animate-in fade-in zoom-in duration-500">
+            <div class="w-24 h-24 bg-gradient-to-br from-emerald-500 to-emerald-700 rounded-3xl flex items-center justify-center shadow-2xl shadow-emerald-500/30 mx-auto mb-8 transform hover:scale-105 transition-transform">
+                <i class="fa-solid fa-shield-halved text-white text-4xl"></i>
+            </div>
+            <h1 class="text-white text-3xl font-bold mb-2 tracking-tight">BN DYNAMIC</h1>
+            <p class="text-slate-400 text-[10px] mb-10 uppercase tracking-[0.3em] font-semibold">Budget Governance System</p>
+            
+            <div class="space-y-4 bg-slate-800/50 p-6 rounded-3xl border border-slate-700/50 backdrop-blur-md">
+                <div class="relative">
+                    <input type="password" id="masterPassword" placeholder="Master Password" 
+                           class="w-full bg-slate-900/80 border border-slate-700 rounded-2xl px-6 py-4 text-white text-center text-xl focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 outline-none transition-all placeholder:text-slate-600">
+                </div>
+                <button id="btnLogin" class="w-full py-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-2xl shadow-lg shadow-emerald-900/40 transition-all active:scale-[0.98] flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-lock-open text-sm"></i> ยืนยันสิทธิ์เข้าใช้งาน
+                </button>
+                <p id="loginError" class="text-red-400 text-xs font-medium hidden">รหัสผ่านไม่ถูกต้อง โปรดติดต่อผู้ดูแลระบบ</p>
+            </div>
+            <p class="mt-12 text-slate-500 text-[9px] uppercase tracking-widest opacity-50">Enterprise Grade Security • v2.1.0-stable</p>
+        </div>
+    </div>
+
+    <!-- Confirm Modal -->
+    <div id="confirmModal" class="hidden fixed inset-0 z-[10000] items-center justify-center p-4">
+        <div class="absolute inset-0 bg-slate-900/80 backdrop-blur-sm"></div>
+        <div class="relative bg-white rounded-[2.5rem] shadow-2xl max-w-sm w-full p-10 text-center scale-up-center">
+            <div class="w-20 h-20 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                <i class="fa-solid fa-trash-arrow-up text-3xl"></i>
+            </div>
+            <h3 class="text-2xl font-bold text-slate-800 mb-2">ลบข้อมูลรายเดือน?</h3>
+            <p class="text-slate-500 text-sm mb-8 leading-relaxed">คุณกำลังลบข้อมูลของ <span id="modalTargetMonth" class="font-bold text-slate-900"></span> ข้อมูลที่ถูกลบจะหายไปจากระบบคลาวด์ถาวร</p>
+            <div class="flex gap-3">
+                <button id="cancelDelete" class="flex-1 py-4 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-2xl transition-colors">ยกเลิก</button>
+                <button id="confirmDelete" class="flex-1 py-4 bg-red-500 hover:bg-red-600 text-white font-bold rounded-2xl shadow-lg shadow-red-200 transition-all">ยืนยันการลบ</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="flex h-screen overflow-hidden">
+        <!-- Sidebar -->
+        <aside class="w-72 bg-slate-900 text-white flex flex-col flex-shrink-0 transition-all z-20">
+            <div class="p-6 mb-4">
+                <div class="flex items-center gap-4">
+                    <div class="w-11 h-11 bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                        <i class="fa-solid fa-bolt text-white text-lg"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-display font-bold text-xl tracking-tight leading-none">BN DYNAMIC</h1>
+                        <span class="text-[9px] text-emerald-400 font-bold tracking-[0.2em] uppercase">Enterprise Ops</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Panel -->
+            <div class="px-6 mb-6">
+                <div class="bg-slate-800/40 rounded-2xl p-4 border border-slate-800">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase mb-3 tracking-widest">ช่วงเวลาวิเคราะห์</p>
+                    <div class="space-y-3">
+                        <div class="grid grid-cols-1 gap-2">
+                            <input type="month" id="filterStart" class="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-emerald-500">
+                            <input type="month" id="filterEnd" class="w-full bg-slate-950/50 border border-slate-700 rounded-xl p-2.5 text-xs text-white outline-none focus:border-emerald-500">
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="btnApplyFilter" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold py-2.5 rounded-xl transition-all">แสดงผล</button>
+                            <button id="btnResetFilter" class="px-4 bg-slate-700 hover:bg-slate-600 text-white text-[10px] py-2.5 rounded-xl transition-all">
+                                <i class="fa-solid fa-rotate-left"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- History Scroll -->
+            <div class="flex-1 overflow-y-auto px-6 space-y-3 no-scrollbar pb-10" id="historyList">
+                <p class="text-[10px] font-bold text-slate-500 uppercase px-2 tracking-widest">Monthly History</p>
+                <!-- Data injected here -->
+            </div>
+
+            <!-- Profile & Actions -->
+            <div class="p-6 bg-slate-950/50 border-t border-slate-800 mt-auto">
+                <div class="flex items-center justify-between mb-4 bg-slate-900 p-3 rounded-2xl">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <div class="w-8 h-8 rounded-full bg-slate-700 flex items-center justify-center border border-slate-600">
+                            <i class="fa-solid fa-user-tie text-[10px] text-slate-300"></i>
+                        </div>
+                        <div class="overflow-hidden">
+                            <p id="userIdDisplay" class="text-[10px] font-bold truncate text-slate-200">Loading ID...</p>
+                            <p class="text-[8px] text-emerald-500 font-bold uppercase">Cloud Connected</p>
+                        </div>
+                    </div>
+                    <button id="btnLogout" class="text-slate-500 hover:text-red-400 transition-colors p-2">
+                        <i class="fa-solid fa-right-from-bracket text-xs"></i>
+                    </button>
+                </div>
+                <button id="btnDownload" class="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 border border-slate-700/50">
+                    <i class="fa-solid fa-file-export"></i> Export PDF Report
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main class="flex-1 flex flex-col h-full overflow-hidden">
+            <header class="bg-white/80 backdrop-blur-md border-b border-slate-200 px-10 py-5 flex items-center justify-between z-10 sticky top-0">
+                <div>
+                    <h2 class="text-2xl font-bold text-slate-800 tracking-tight">Financial Dashboard</h2>
+                    <p class="text-[11px] text-slate-400 font-bold uppercase tracking-widest mt-1" id="displayScope">Current Selection: Full Aggregate</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button id="btnSave" class="px-8 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-sm font-bold shadow-xl shadow-emerald-500/20 transition-all hover:-translate-y-0.5 active:translate-y-0 flex items-center gap-2">
+                        <i class="fa-solid fa-floppy-disk"></i> Sync to Cloud
+                    </button>
+                </div>
+            </header>
+
+            <div id="captureArea" class="flex-1 overflow-y-auto p-10 space-y-10 bg-slate-50/50 no-scrollbar">
+                <!-- Metrics -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                    <div class="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm hover:shadow-md transition-shadow">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mb-4">Total Revenue</p>
+                        <h3 id="totalRevenue" class="text-4xl font-display font-bold text-slate-900 tracking-tighter">฿0</h3>
+                        <div class="mt-4 flex items-center gap-2 text-[10px] text-emerald-600 font-bold">
+                            <i class="fa-solid fa-circle-check"></i> รวมรายรับทุกโครงการ
+                        </div>
+                    </div>
+                    <div class="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm border-l-4 border-l-blue-500">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mb-4">Total GP Profit</p>
+                        <h3 id="totalGP" class="text-4xl font-display font-bold text-blue-600 tracking-tighter">฿0</h3>
+                        <div class="mt-4 flex items-center gap-2 text-[10px] text-blue-500 font-bold">
+                            <i class="fa-solid fa-chart-line"></i> กำไรขั้นต้นทั้งหมด
+                        </div>
+                    </div>
+                    <div class="bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm border-l-4 border-l-amber-500">
+                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mb-4">Reserved Fund (10%)</p>
+                        <h3 id="totalReserve" class="text-4xl font-display font-bold text-amber-600 tracking-tighter">฿0</h3>
+                        <div class="mt-4 flex items-center gap-2 text-[10px] text-amber-500 font-bold">
+                            <i class="fa-solid fa-piggy-bank"></i> เงินสำรองความเสี่ยง
+                        </div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                    <!-- Data Entry -->
+                    <div class="lg:col-span-4 space-y-8">
+                        <div class="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                            <div class="flex items-center justify-between mb-8">
+                                <h3 class="font-bold text-slate-800 flex items-center gap-2">
+                                    <span class="w-1.5 h-6 bg-emerald-500 rounded-full"></span>
+                                    ข้อมูลทางบัญชี
+                                </h3>
+                                <span class="bg-emerald-50 text-emerald-600 text-[10px] px-3 py-1 rounded-full font-bold">Active Month</span>
+                            </div>
+                            <div class="space-y-6">
+                                <div>
+                                    <label class="text-[10px] font-bold text-slate-500 uppercase mb-2 block tracking-wider">รอบเดือนที่ลงบัญชี</label>
+                                    <input type="month" id="monthInput" class="w-full px-5 py-4 bg-slate-50 border border-slate-200 rounded-2xl font-bold text-slate-800 focus:bg-white focus:border-emerald-500 outline-none transition-all">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] font-bold text-slate-500 uppercase mb-2 block tracking-wider">รายรับรายเดือน (Revenue)</label>
+                                    <div class="relative">
+                                        <input type="number" id="revenueInput" placeholder="0.00" class="w-full px-6 py-5 bg-emerald-50/50 border border-emerald-100 rounded-2xl font-display font-bold text-emerald-700 text-3xl focus:bg-white focus:border-emerald-500 outline-none transition-all">
+                                        <span class="absolute right-6 top-1/2 -translate-y-1/2 text-emerald-300 font-bold">THB</span>
+                                    </div>
+                                </div>
+                                <div class="pt-6 border-t border-slate-50">
+                                    <p class="text-[10px] font-bold text-slate-400 uppercase mb-5 tracking-[0.2em]">Breakdown (Costs)</p>
+                                    <div class="grid grid-cols-2 gap-4">
+                                        <div class="space-y-1">
+                                            <label class="text-[9px] font-bold text-slate-400 px-1 uppercase">Lead/PM</label>
+                                            <input type="number" id="leadCost" class="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:bg-white outline-none">
+                                        </div>
+                                        <div class="space-y-1">
+                                            <label class="text-[9px] font-bold text-slate-400 px-1 uppercase">Operation</label>
+                                            <input type="number" id="teamCost" class="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:bg-white outline-none">
+                                        </div>
+                                        <div class="space-y-1">
+                                            <label class="text-[9px] font-bold text-slate-400 px-1 uppercase">Admin/Doc</label>
+                                            <input type="number" id="docCost" class="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:bg-white outline-none">
+                                        </div>
+                                        <div class="space-y-1">
+                                            <label class="text-[9px] font-bold text-slate-400 px-1 uppercase">Travel/Gas</label>
+                                            <input type="number" id="gasCost" class="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:bg-white outline-none">
+                                        </div>
+                                        <div class="col-span-2 space-y-1">
+                                            <label class="text-[9px] font-bold text-slate-400 px-1 uppercase">Other Expense</label>
+                                            <input type="number" id="otherCost" class="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm focus:bg-white outline-none">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Visualization -->
+                    <div class="lg:col-span-8 space-y-8">
+                        <div class="bg-white p-10 rounded-[2.5rem] border border-slate-100 shadow-sm relative overflow-hidden">
+                            <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+                                <div>
+                                    <h3 class="text-xl font-bold text-slate-800">Profit Analysis</h3>
+                                    <p class="text-[11px] text-slate-400 font-medium mt-1" id="currentMonthLabel">Select month for details</p>
+                                </div>
+                                <div class="flex items-center gap-6">
+                                    <div class="text-right">
+                                        <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Net Profit</p>
+                                        <p id="netProfitDisplay" class="text-2xl font-display font-bold text-emerald-600 tracking-tight">฿0</p>
+                                    </div>
+                                    <div class="w-px h-12 bg-slate-100"></div>
+                                    <div class="text-right">
+                                        <p class="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-1">Total GP</p>
+                                        <p id="gpDisplay" class="text-2xl font-display font-bold text-blue-600 tracking-tight">฿0</p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
+                                <div class="relative h-[300px] flex items-center justify-center">
+                                    <canvas id="mainChart"></canvas>
+                                    <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Efficiency</span>
+                                        <span id="efficiencyPct" class="text-2xl font-display font-bold text-slate-800">0%</span>
+                                    </div>
+                                </div>
+                                <div class="space-y-4">
+                                    <div class="p-5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-sm shadow-emerald-200"></div>
+                                            <span class="text-[10px] font-bold text-slate-600 uppercase">กำไรสุทธิคงเหลือ</span>
+                                        </div>
+                                        <span id="netPercent" class="font-display font-bold text-emerald-600">0%</span>
+                                    </div>
+                                    <div class="p-5 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-2.5 h-2.5 rounded-full bg-slate-400 shadow-sm shadow-slate-200"></div>
+                                            <span class="text-[10px] font-bold text-slate-600 uppercase">สัดส่วนค่าใช้จ่าย</span>
+                                        </div>
+                                        <span id="costPercent" class="font-display font-bold text-slate-500">0%</span>
+                                    </div>
+                                    <div class="p-5 bg-amber-50 rounded-2xl border border-amber-100 flex items-center justify-between">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-2.5 h-2.5 rounded-full bg-amber-500"></div>
+                                            <span class="text-[10px] font-bold text-amber-700 uppercase">สำรองฉุกเฉิน</span>
+                                        </div>
+                                        <span class="font-display font-bold text-amber-600">10.0%</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-white p-10 rounded-[2.5rem] border border-slate-100 shadow-sm">
+                            <h3 class="font-bold text-slate-800 mb-8 flex items-center gap-2">
+                                <i class="fa-solid fa-chart-line text-blue-500"></i>
+                                Profit Trend Analysis
+                            </h3>
+                            <div class="h-[250px]"><canvas id="trendChart"></canvas></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+        import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, serverTimestamp, query } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+        // Infrastructure Setup
+        const firebaseConfig = {
+  apiKey: "AIzaSyC_WaGWdE_1YCE-ciDKZI9inPD_rdmw_dM",
+  authDomain: "bn-budget-symc-4ad56.firebaseapp.com",
+  projectId: "bn-budget-symc-4ad56",
+  storageBucket: "bn-budget-symc-4ad56.firebasestorage.app",
+  messagingSenderId: "163599926423",
+  appId: "1:163599926423:web:4e6088d40b322ab5aa95d2",
+  measurementId: "G-W9S4RYVXSQ"
+};
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'bn-dynamic-v2-prod';
+
+        const MASTER_PASSWORD = "arunsak";
+
+        // State Management
+        let currentUser = null;
+        let mainChart = null;
+        let trendChart = null;
+        let allRecords = [];
+        let dateFilter = { start: null, end: null };
+        let pendingDeleteId = null;
+        let snapshotUnsubscribe = null;
+
+        // UI Cache
+        const ui = {
+            loading: document.getElementById('loading'),
+            confirmModal: document.getElementById('confirmModal'),
+            loginOverlay: document.getElementById('loginOverlay'),
+            masterPass: document.getElementById('masterPassword'),
+            btnLogin: document.getElementById('btnLogin'),
+            btnLogout: document.getElementById('btnLogout'),
+            loginError: document.getElementById('loginError'),
+            historyList: document.getElementById('historyList'),
+            userIdDisplay: document.getElementById('userIdDisplay'),
+            totalRev: document.getElementById('totalRevenue'),
+            totalGP: document.getElementById('totalGP'),
+            totalRes: document.getElementById('totalReserve'),
+            gpDisp: document.getElementById('gpDisplay'),
+            netDisp: document.getElementById('netProfitDisplay'),
+            monthLabel: document.getElementById('currentMonthLabel'),
+            netPct: document.getElementById('netPercent'),
+            costPct: document.getElementById('costPercent'),
+            effPct: document.getElementById('efficiencyPct'),
+            inputs: {
+                month: document.getElementById('monthInput'),
+                rev: document.getElementById('revenueInput'),
+                lead: document.getElementById('leadCost'),
+                team: document.getElementById('teamCost'),
+                doc: document.getElementById('docCost'),
+                gas: document.getElementById('gasCost'),
+                other: document.getElementById('otherCost')
+            }
+        };
+
+        const showLoading = (state) => { if(ui.loading) ui.loading.style.display = state ? 'flex' : 'none'; };
+        const formatBht = (v) => '฿' + Math.round(v || 0).toLocaleString();
+
+        // 🛡️ AUTHENTICATION LOGIC
+        const performLogin = async () => {
+            if (ui.masterPass.value !== MASTER_PASSWORD) {
+                ui.loginError.classList.remove('hidden');
+                ui.masterPass.value = "";
+                setTimeout(() => ui.loginError.classList.add('hidden'), 3000);
+                return;
+            }
+
+            showLoading(true);
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                ui.loginOverlay.classList.add('hidden');
+            } catch (e) {
+                console.error("Auth Fail:", e);
+                ui.loginError.innerText = "ระบบขัดข้อง โปรดลองใหม่ภายหลัง";
+                ui.loginError.classList.remove('hidden');
+            } finally {
+                showLoading(false);
+            }
+        };
+
+        // 📊 CHART FACTORY
+        const initCharts = () => {
+            Chart.defaults.font.family = "'Prompt', sans-serif";
+            Chart.defaults.color = '#64748b';
+
+            const ctxMain = document.getElementById('mainChart');
+            if (ctxMain) {
+                mainChart = new Chart(ctxMain.getContext('2d'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Personnel', 'Admin', 'Travel', 'Others', 'Net Profit'],
+                        datasets: [{ 
+                            data: [0,0,0,0,0], 
+                            backgroundColor: ['#10b981', '#6366f1', '#f59e0b', '#94a3b8', '#10b981'],
+                            hoverOffset: 10,
+                            borderWidth: 0,
+                            weight: 0.5
+                        }]
+                    },
+                    options: { 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        cutout: '80%', 
+                        plugins: { legend: { display: false } } 
+                    }
+                });
+            }
+
+            const ctxTrend = document.getElementById('trendChart');
+            if (ctxTrend) {
+                trendChart = new Chart(ctxTrend.getContext('2d'), {
+                    type: 'line',
+                    data: { 
+                        labels: [], 
+                        datasets: [{ 
+                            label: 'Monthly GP (THB)', 
+                            data: [], 
+                            borderColor: '#3b82f6', 
+                            borderWidth: 3,
+                            pointBackgroundColor: '#fff',
+                            pointBorderColor: '#3b82f6',
+                            pointBorderWidth: 2,
+                            tension: 0.4, 
+                            fill: true, 
+                            backgroundColor: (context) => {
+                                const ctx = context.chart.ctx;
+                                const gradient = ctx.createLinearGradient(0, 0, 0, 300);
+                                gradient.addColorStop(0, 'rgba(59, 130, 246, 0.2)');
+                                gradient.addColorStop(1, 'rgba(59, 130, 246, 0)');
+                                return gradient;
+                            }
+                        }] 
+                    },
+                    options: { 
+                        responsive: true, 
+                        maintainAspectRatio: false, 
+                        scales: { 
+                            y: { grid: { display: false }, ticks: { font: { size: 10 } } },
+                            x: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                        },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            }
+        };
+
+        // 🔄 CORE ENGINE
+        const calculateLive = () => {
+            const r = parseFloat(ui.inputs.rev.value) || 0;
+            const costs = {
+                staff: (parseFloat(ui.inputs.lead.value) || 0) + (parseFloat(ui.inputs.team.value) || 0),
+                doc: parseFloat(ui.inputs.doc.value) || 0,
+                gas: parseFloat(ui.inputs.gas.value) || 0,
+                other: parseFloat(ui.inputs.other.value) || 0
+            };
+            
+            const totalCost = costs.staff + costs.doc + costs.gas + costs.other;
+            const gp = r - totalCost;
+            const res = r * 0.1;
+            const net = gp - res;
+
+            ui.gpDisp.innerText = formatBht(gp);
+            ui.netDisp.innerText = formatBht(Math.max(0, net));
+            ui.monthLabel.innerText = ui.inputs.month.value || 'Real-time Preview';
+            
+            const costRatio = r > 0 ? (totalCost / r * 100).toFixed(1) : 0;
+            const netRatio = r > 0 ? (Math.max(0, net) / r * 100).toFixed(1) : 0;
+            
+            ui.costPct.innerText = `${costRatio}%`;
+            ui.netPct.innerText = `${netRatio}%`;
+            ui.effPct.innerText = `${(100 - costRatio).toFixed(1)}%`;
+
+            if (mainChart && mainChart.data) {
+                mainChart.data.datasets[0].data = [costs.staff, costs.doc, costs.gas, costs.other, Math.max(0, net)];
+                mainChart.update('none'); // Update without animation for lag-free typing
+            }
+        };
+
+        const refreshDashboard = () => {
+            let filtered = [...allRecords];
+            if (dateFilter.start || dateFilter.end) {
+                filtered = filtered.filter(r => {
+                    const okStart = dateFilter.start ? r.id >= dateFilter.start : true;
+                    const okEnd = dateFilter.end ? r.id <= dateFilter.end : true;
+                    return okStart && okEnd;
+                });
+            }
+            filtered.sort((a,b) => b.id.localeCompare(a.id));
+
+            const summary = filtered.reduce((acc, r) => {
+                const c = (r.lead||0)+(r.team||0)+(r.doc||0)+(r.gas||0)+(r.other||0);
+                acc.rev += (r.revenue||0);
+                acc.gp += ((r.revenue||0) - c);
+                acc.res += ((r.revenue||0) * 0.1);
+                return acc;
+            }, { rev: 0, gp: 0, res: 0 });
+
+            ui.totalRev.innerText = formatBht(summary.rev);
+            ui.totalGP.innerText = formatBht(summary.gp);
+            ui.totalRes.innerText = formatBht(summary.res);
+
+            // Rebuild History List
+            ui.historyList.innerHTML = '<p class="text-[10px] font-bold text-slate-500 uppercase px-2 tracking-widest">Monthly History</p>';
+            filtered.forEach(item => {
+                const costs = (item.lead||0)+(item.team||0)+(item.doc||0)+(item.gas||0)+(item.other||0);
+                const gpValue = (item.revenue||0) - costs;
+                
+                const card = document.createElement('div');
+                card.className = "record-item group bg-slate-800/40 p-4 rounded-2xl border border-slate-800/50 cursor-pointer hover:bg-emerald-600/90 transition-all active:scale-95";
+                card.onclick = () => {
+                    ui.inputs.month.value = item.id;
+                    ui.inputs.rev.value = item.revenue || 0;
+                    ui.inputs.lead.value = item.lead || 0;
+                    ui.inputs.team.value = item.team || 0;
+                    ui.inputs.doc.value = item.doc || 0;
+                    ui.inputs.gas.value = item.gas || 0;
+                    ui.inputs.other.value = item.other || 0;
+                    calculateLive();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                };
+                
+                card.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-[8px] font-bold text-slate-500 group-hover:text-emerald-100 uppercase">MONTH REF</p>
+                            <p class="text-xs font-bold text-white">${item.id}</p>
+                            <p class="text-[10px] text-blue-400 group-hover:text-white font-bold mt-1">GP: ${formatBht(gpValue)}</p>
+                        </div>
+                        <button class="delete-btn w-8 h-8 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center transition-all">
+                            <i class="fa-solid fa-trash-can text-[10px]"></i>
+                        </button>
+                    </div>
+                `;
+                
+                card.querySelector('.delete-btn').onclick = (e) => {
+                    e.stopPropagation();
+                    pendingDeleteId = item.id;
+                    document.getElementById('modalTargetMonth').innerText = item.id;
+                    ui.confirmModal.classList.remove('hidden');
+                };
+                ui.historyList.appendChild(card);
+            });
+
+            // Update Trend Chart
+            if (trendChart && trendChart.data) {
+                const sortedForTrend = [...filtered].sort((a,b) => a.id.localeCompare(b.id));
+                trendChart.data.labels = sortedForTrend.map(i => i.id);
+                trendChart.data.datasets[0].data = sortedForTrend.map(i => {
+                    const c = (i.lead||0)+(i.team||0)+(i.doc||0)+(i.gas||0)+(i.other||0);
+                    return (i.revenue||0) - c;
+                });
+                trendChart.update();
+            }
+        };
+
+        // 🛡️ DATA PERSISTENCE (Firestore)
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            if (user) {
+                ui.userIdDisplay.innerText = `ID: ${user.uid.substring(0, 10)}...`;
+                const q = collection(db, 'artifacts', appId, 'users', user.uid, 'monthly_budgets');
+                
+                if (snapshotUnsubscribe) snapshotUnsubscribe();
+                
+                snapshotUnsubscribe = onSnapshot(q, (snap) => {
+                    allRecords = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+                    refreshDashboard();
+                }, (err) => {
+                    console.error("Firestore Listen Error:", err);
+                });
+            } else {
+                allRecords = [];
+                refreshDashboard();
+            }
+        });
+
+        // 🕹️ EVENT LISTENERS
+        ui.btnLogin.onclick = performLogin;
+        ui.masterPass.onkeydown = (e) => { if(e.key === 'Enter') performLogin(); };
+        
+        ui.btnLogout.onclick = async () => {
+            showLoading(true);
+            try {
+                if (snapshotUnsubscribe) snapshotUnsubscribe();
+                await signOut(auth);
+                ui.loginOverlay.classList.remove('hidden');
+            } finally { showLoading(false); }
+        };
+
+        document.getElementById('btnSave').onclick = async () => {
+            if (!currentUser || !ui.inputs.month.value) return;
+            showLoading(true);
+            const ref = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'monthly_budgets', ui.inputs.month.value);
+            const data = {
+                revenue: parseFloat(ui.inputs.rev.value) || 0,
+                lead: parseFloat(ui.inputs.lead.value) || 0,
+                team: parseFloat(ui.inputs.team.value) || 0,
+                doc: parseFloat(ui.inputs.doc.value) || 0,
+                gas: parseFloat(ui.inputs.gas.value) || 0,
+                other: parseFloat(ui.inputs.other.value) || 0,
+                timestamp: serverTimestamp()
+            };
+            try { await setDoc(ref, data); }
+            catch (e) { console.error("Save Fail:", e); }
+            finally { showLoading(false); }
+        };
+
+        document.getElementById('confirmDelete').onclick = async () => {
+            if (!currentUser || !pendingDeleteId) return;
+            showLoading(true);
+            try {
+                const ref = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'monthly_budgets', pendingDeleteId);
+                await deleteDoc(ref);
+                ui.confirmModal.classList.add('hidden');
+                pendingDeleteId = null;
+            } finally { showLoading(false); }
+        };
+
+        document.getElementById('cancelDelete').onclick = () => ui.confirmModal.classList.add('hidden');
+
+        document.getElementById('btnApplyFilter').onclick = () => {
+            dateFilter.start = document.getElementById('filterStart').value;
+            dateFilter.end = document.getElementById('filterEnd').value;
+            refreshDashboard();
+        };
+
+        document.getElementById('btnResetFilter').onclick = () => {
+            document.getElementById('filterStart').value = '';
+            document.getElementById('filterEnd').value = '';
+            dateFilter = { start: null, end: null };
+            refreshDashboard();
+        };
+
+        document.getElementById('btnDownload').onclick = () => {
+            const element = document.getElementById('captureArea');
+            const opt = {
+                margin: 0.5,
+                filename: `BN-Budget-Report-${new Date().toLocaleDateString()}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+            };
+            html2pdf().set(opt).from(element).save();
+        };
+
+        // 🚀 BOOTSTRAP
+        window.onload = () => {
+            const now = new Date();
+            ui.inputs.month.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+            initCharts();
+            Object.values(ui.inputs).forEach(input => {
+                if(input) input.oninput = calculateLive;
+            });
+            calculateLive();
+            ui.masterPass.focus();
+        };
+    </script>
+</body>
+</html>
